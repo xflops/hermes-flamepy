@@ -55,23 +55,40 @@ def suspend_sandbox(sandbox, *, wait=True):
         wait_for_suspension(sandbox.id)
 
 
-def _identity(state_dir, task_id, image):
+def _identity(state_dir, task_id, image, volumes=None):
     profile = hashlib.sha256(str(state_dir.resolve()).encode()).hexdigest()[:16]
-    identity = hashlib.sha256(json.dumps([str(task_id), image]).encode()).hexdigest()[:24]
+    identity_parts = [str(task_id), image]
+    if volumes:
+        identity_parts.append(volumes)
+    identity = hashlib.sha256(json.dumps(identity_parts, sort_keys=True).encode()).hexdigest()[:24]
     return f"hermes-{profile}-{identity}", state_dir / f"terminal-{identity}.json"
 
 
-def open_sandbox(sandbox_cls, *, state_dir, task_id, image, persistent):
+def open_sandbox(sandbox_cls, *, state_dir, task_id, image, persistent, volumes=None):  # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
     """Return (sandbox, recreated). Never retry an actual user command.
 
     The lock protects the connect/create decision across Hermes processes.
     Closed IDs cannot be reused in Flame, so a replacement gets a generation
     suffix. The record only contains a generation, never credentials.
     """
+    mounts = {}
+    if volumes:
+        try:
+            from flamepy.core.types import VolumeMount
+            from flamepy.core.volume import Volume
+        except ImportError as exc:
+            raise RuntimeError("Configured Flame volumes require a flamepy SDK with volume file support; "
+                               "install a compatible release or the Flame main SDK") from exc
+        if not all(callable(getattr(Volume, name, None)) for name in ("put_file", "get_file")):
+            raise RuntimeError("Configured Flame volumes require a flamepy SDK with put_file and get_file")
+        mounts = {name: VolumeMount(mount_path=path) for name, path in volumes.items()}
+    create_args = {"image": image}
+    if mounts:
+        create_args["volumes"] = mounts
     if not persistent:
-        return sandbox_cls.create(sandbox_id=f"hermes-{uuid.uuid4().hex}", image=image), False
+        return sandbox_cls.create(sandbox_id=f"hermes-{uuid.uuid4().hex}", **create_args), False
     state_dir = Path(state_dir)
-    base_id, record = _identity(state_dir, task_id, image)
+    base_id, record = _identity(state_dir, task_id, image, volumes)
     state_dir.mkdir(parents=True, exist_ok=True)
     with FileLock(str(record) + ".lock", timeout=60):
         try:
@@ -91,7 +108,7 @@ def open_sandbox(sandbox_cls, *, state_dir, task_id, image, persistent):
             except Exception as exc:
                 if _error_code(exc) != "NOT_FOUND":
                     raise
-                sandbox = sandbox_cls.create(sandbox_id=sandbox_id, image=image)
+                sandbox = sandbox_cls.create(sandbox_id=sandbox_id, **create_args)
                 _save_generation(record, current)
                 return sandbox, had_record or offset > 0
             if state == "open":

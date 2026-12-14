@@ -103,6 +103,46 @@ line endings. The local current directory is not mounted or uploaded. Explicit
 artifact downloads can use Hermes's inherited `fetch_file()` support; bulk
 upload/download and automatic project synchronization are not implemented.
 
+### Flame volumes
+
+To mount existing Flame volumes, configure a map from volume name to absolute
+sandbox mount path in the plugin settings:
+
+```yaml
+plugins:
+  entries:
+    hermes-flamepy:
+      settings:
+        volumes:
+          my-data: /mnt/data
+```
+
+This requires a Flame deployment with volume support and a `flamepy` build that
+provides `VolumeMount` and `Volume.put_file`/`get_file` (the 0.8.0 SDK source
+includes these APIs). Volumes must already exist and be usable by the cluster;
+the plugin does not provision or delete them. Changes to the mount map select a
+different sandbox identity. Data on a volume follows the volume's own lifecycle.
+The current volume file API also requires a direct gRPC or gRPC-with-TLS cache
+endpoint configured in the Flame SDK.
+The plugin checks for the required SDK APIs instead of requiring a particular
+version, so compatible development and main-branch builds are supported too.
+For example, install the SDK from Flame's main branch into the Hermes Python
+environment with:
+
+```bash
+pip install 'flamepy @ git+https://github.com/xflops/flame.git@main#subdirectory=sdk/python'
+```
+
+Backend integrations can call `environment.put_file(local_path, remote_path,
+overwrite=False)` and `environment.get_file(remote_path, local_path,
+overwrite=False)` for files inside these mounts. Remote paths must be normalized
+absolute paths; transfers use the configured mount and Flame's
+volume API. These methods do not add Hermes model-facing tools or automatically
+sync the local project. Hermes's existing `fetch_file()` continues to work for
+arbitrary sandbox paths through command execution. It does not use the current
+volume download API, which has no way to enforce Hermes's size limit before
+downloading the file.
+
 ## Reuse, multiple environments, and cleanup
 
 Hermes caches its environment object across tool calls. When Hermes creates a
@@ -151,8 +191,10 @@ flmctl delete -s <sandbox-id>
 
 ## Limits and security
 
-- Flame returns complete command results. Output is available on completion,
-  rather than streamed live, and large results are buffered by the SDK.
+- Flame buffers command output until completion. Current Flame limits each
+  output stream to 16 MiB; the backend reports detected truncation as an error
+  because partial output is unsafe for file operations. The command may already
+  have run and must not be assumed safe to retry.
 - Command timeouts are forwarded to Flame and enforced by Hermes as well.
   Interrupting or forcibly cancelling a command requests suspension for a
   persistent session and stops waiting locally. Flame lets running work finish

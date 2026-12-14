@@ -41,10 +41,11 @@ class LocalSandbox:
         self.suspend_calls = 0
 
     @classmethod
-    def create(cls, *, sandbox_id, image):
+    def create(cls, *, sandbox_id, image, volumes=None):
         if sandbox_id in cls.handles:
             raise FlameError("ALREADY_EXISTS")
         handle = cls.handles[sandbox_id] = cls(sandbox_id)
+        handle.volumes = volumes or {}
         cls.created.append((sandbox_id, image))
         return handle
 

@@ -35,7 +35,8 @@ def test_provider_uses_settings_and_factory_overrides(tmp_path, monkeypatch):
 
     calls = []
     monkeypatch.setattr(FlameEnvironment, "__init__", lambda self, **kw: calls.append(kw))
-    ctx = SimpleNamespace(get_config=lambda key, default: "custom:image", state=SimpleNamespace(data_dir=tmp_path))
+    ctx = SimpleNamespace(get_config=lambda key, default: "custom:image" if key == "image" else default,
+                          state=SimpleNamespace(data_dir=tmp_path))
     provider = FlameProvider(ctx)
     provider.create_environment(cwd="/tmp", timeout=30, task_id="session-1", future_option=True)
     assert calls[-1]["image"] == "custom:image"

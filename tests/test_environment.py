@@ -204,3 +204,44 @@ def test_relative_working_directory_is_rejected_before_creating_sandbox(make_env
     with pytest.raises(ValueError, match="absolute POSIX path"):
         make_env(cwd="relative/project")
     assert not sdk.created
+
+
+def test_volume_transfer_and_reconnect(make_env, sdk, monkeypatch, tmp_path):
+    import flamepy.core.types
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(flamepy.core.types, "VolumeMount", lambda mount_path: SimpleNamespace(mount_path=mount_path),
+                        raising=False)
+    monkeypatch.setitem(sys.modules, "flamepy.core.volume", SimpleNamespace(
+        Volume=type("Volume", (), {"put_file": lambda self: None, "get_file": lambda self: None})))
+    env = make_env(volumes={"Data": "/mnt/data", "other": "/mnt/other"})
+    handle = sdk.handles[env.sandbox_id]
+    calls = []
+    handle.volumes = {name: SimpleNamespace(
+        put_file=lambda *args, name=name, **kw: calls.append((name, "put", args, kw)),
+        get_file=lambda *args, name=name, **kw: calls.append((name, "get", args, kw)),
+    ) for name in handle.volumes}
+    source = tmp_path / "source"
+    env.put_file(source, "/mnt/data/one", overwrite=True)
+    env.get_file("/mnt/other/two", source)
+    assert calls == [("data", "put", (source, "one"), {"overwrite": True}),
+                     ("other", "get", ("two", source), {"overwrite": False})]
+    assert make_env(volumes={"other": "/mnt/other", "data": "/mnt/data"}).sandbox_id == env.sandbox_id
+    assert make_env(volumes={"data": "/mnt/other"}).sandbox_id != env.sandbox_id
+    with pytest.raises(ValueError):
+        env.get_file("/mnt/data/../other", source)
+    with pytest.raises(ValueError):
+        env.get_file("/mnt/database/file", source)
+    env.cleanup()
+    with pytest.raises(EnvironmentConnectionError):
+        env.put_file(source, "/mnt/data/one")
+
+
+@pytest.mark.parametrize("volumes", [[], {"bad/name": "/mnt/a"}, {"a": "relative"},
+                                     {"a": "/mnt/../a"}, {"A": "/a", "a": "/b"},
+                                     {"a": "/a", "b": "/a"}, {"a": "/a", "b": "/a/nested"}])
+def test_invalid_volume_configuration_rejected(make_env, sdk, volumes):
+    with pytest.raises(ValueError):
+        make_env(volumes=volumes)
+    assert not sdk.created

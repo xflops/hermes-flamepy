@@ -2,6 +2,7 @@
 
 from concurrent.futures import Future
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -27,4 +28,16 @@ def test_remote_error_is_visible():
     proc = FlameProcess(lambda: future, lambda: None)
     with pytest.raises(RuntimeError, match="worker unavailable"):
         proc.wait(1)
+    proc.stdout.close()
+
+
+def test_truncated_output_is_reported_as_failure():
+    from hermes_flamepy.process import _FLAME_OUTPUT_LIMIT, _TRUNCATION_MARKER
+
+    future = Future()
+    future.set_result(SimpleNamespace(stdout=b"x" * _FLAME_OUTPUT_LIMIT + _TRUNCATION_MARKER,
+                                      stderr=b"", exit_code=0))
+    proc = FlameProcess(lambda: future, lambda: None)
+    with pytest.raises(RuntimeError, match="truncated command output"):
+        proc.wait(2)
     proc.stdout.close()

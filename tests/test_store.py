@@ -75,3 +75,16 @@ def test_pending_suspend_is_not_replaced_on_timeout(tmp_path, sdk, monkeypatch):
     with pytest.raises(TimeoutError, match="still suspending"):
         open_sandbox(sdk, **kwargs)
     assert len(sdk.created) == 1
+
+
+def test_volume_configuration_requires_transfer_capabilities(tmp_path, sdk, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import flamepy.core.types
+
+    monkeypatch.setattr(flamepy.core.types, "VolumeMount", object, raising=False)
+    monkeypatch.setitem(sys.modules, "flamepy.core.volume", SimpleNamespace(Volume=object))
+    with pytest.raises(RuntimeError, match="put_file and get_file"):
+        open_sandbox(sdk, state_dir=tmp_path, task_id="same", image="image", persistent=True,
+                     volumes={"data": "/data"})
+    assert not sdk.created

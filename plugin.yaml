@@ -12,3 +12,7 @@ config_schema:
     type: string
     default: python:3.12-slim
     description: "Flame sandbox image; must include bash and python3."
+  volumes:
+    type: object
+    default: {}
+    description: "Existing Flame volume names mapped to absolute sandbox mount paths."

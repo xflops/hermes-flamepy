@@ -82,4 +82,5 @@ class FlameProvider(TerminalEnvironmentProvider):
             image=image or self._ctx.get_config("image", DEFAULT_IMAGE),
             state_dir=self._ctx.state.data_dir,
             persistent=config.get("container_persistent", True),
+            volumes=self._ctx.get_config("volumes", {}),
         )

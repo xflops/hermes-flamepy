@@ -8,6 +8,9 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+_FLAME_OUTPUT_LIMIT = 16 * 1024 * 1024
+_TRUNCATION_MARKER = f"\n[output truncated at {_FLAME_OUTPUT_LIMIT} bytes]\n".encode()
+
 
 class FlameProcess:  # pylint: disable=too-many-instance-attributes
     """Expose a readable pipe while a daemon waits for a Flame command result.
@@ -39,6 +42,9 @@ class FlameProcess:  # pylint: disable=too-many-instance-attributes
                 if self._cancelled.is_set():
                     return
                 result = future.result()
+                if any(len(stream) == _FLAME_OUTPUT_LIMIT + len(_TRUNCATION_MARKER)
+                       and stream.endswith(_TRUNCATION_MARKER) for stream in (result.stdout, result.stderr)):
+                    raise RuntimeError("Flame truncated command output at 16 MiB; the command may have completed")
                 output.write(result.stdout)
                 output.write(result.stderr)
                 self._returncode = result.exit_code
